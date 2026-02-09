@@ -25,8 +25,8 @@ class CardsManager {
                 icon: 'project',
                 value: this.calculateTotalProjects(),
                 suffix: '',
-                color: '#1a7a5e',
-                gradient: 'linear-gradient(135deg, #1a7a5e 0%, #2fa87a 100%)',
+                color: '#16a085',
+                gradient: 'linear-gradient(135deg, #16a085 0%, #1abc9c 100%)',
                 category: 'count'
             },
             {
@@ -35,8 +35,8 @@ class CardsManager {
                 icon: 'ruler',
                 value: this.calculateTotalLength(),
                 suffix: 'm',
-                color: '#2fa87a',
-                gradient: 'linear-gradient(135deg, #2fa87a 0%, #4caf50 100%)',
+                color: '#16a085',
+                gradient: 'linear-gradient(135deg, #16a085 0%, #1abc9c 100%)',
                 category: 'distance'
             },
             {
@@ -65,8 +65,8 @@ class CardsManager {
                 icon: 'money',
                 value: this.calculateTotalValue(),
                 suffix: '',
-                color: '#e67e22',
-                gradient: 'linear-gradient(135deg, #e67e22 0%, #f39c12 100%)',
+                color: '#16a085',
+                gradient: 'linear-gradient(135deg, #16a085 0%, #1abc9c 100%)',
                 category: 'currency'
             },
             {
@@ -531,12 +531,12 @@ class CardsManager {
     // Obtener iconos de Feather Icons (CDN gratis)
     getIcon(iconName) {
         const icons = {
-            project: `<i data-feather="clipboard"></i>`,
-            ruler: `<i data-feather="ruler"></i>`,
-            map: `<i data-feather="map"></i>`,
-            building: `<i data-feather="building"></i>`,
-            money: `<i data-feather="dollar-sign"></i>`,
-            government: `<i data-feather="home"></i>`
+            project: `<i class="fas fa-clipboard-list"></i>`,
+            ruler: `<i class="fas fa-ruler"></i>`,
+            map: `<i class="fas fa-map-marked-alt"></i>`,
+            building: `<i class="fas fa-building"></i>`,
+            money: `<i class="fas fa-dollar-sign"></i>`,
+            government: `<i class="fas fa-university"></i>`
         };
         
         return icons[iconName] || icons.project;
@@ -547,7 +547,12 @@ class CardsManager {
         if (!this.container) return;
         
         // Mostrar solo las 4 cards principales para mantener el diseño original
-        const displayCards = this.cardsConfig.slice(0, 4);
+        const displayCards = [
+            this.cardsConfig[0], // Proyectos  
+            this.cardsConfig[1], // Metros Totales
+            this.cardsConfig[4], // Valor Total (en lugar de Subregiones)
+            this.cardsConfig[3]  // Municipios
+        ];
         
         this.container.innerHTML = `
             <div class="cards-manager">
@@ -613,7 +618,7 @@ class CardsManager {
     // Animar números
     animateNumber(element, targetValue, category) {
         const startValue = 0;
-        const duration = 2000; // 2 segundos
+        const duration = 1000; // 2 segundos
         const increment = targetValue / (duration / this.options.updateInterval);
         let currentValue = startValue;
         

@@ -600,7 +600,7 @@ class FiltersManager {
         });
         
         this.updateComponents();
-        this.updateActiveFilters();
+        
         
         console.log(`🔍 Filtros aplicados: ${this.filteredData.length} de ${this.data.length} registros`);
     }

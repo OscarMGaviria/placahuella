@@ -401,3 +401,81 @@ body {
         grid-template-columns: 1fr;
     }
 }
+
+
+
+
+
+
+
+
+/* =========================================================
+   BOTÓN EXPANDIR (AMPLIAR GRÁFICA / MAPA)
+   Estilo sutil – glassmorphism – institucional
+   ========================================================= */
+
+/* Botón base */
+.expand-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 20;
+
+    background: rgba(255, 255, 255, 0.22);
+    backdrop-filter: blur(10px);
+
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 10px;
+
+    padding: 6px;
+    cursor: pointer;
+
+    opacity: 0;
+    transform: scale(0.9);
+
+    transition:
+        opacity 0.25s ease,
+        transform 0.25s ease,
+        background 0.25s ease,
+        box-shadow 0.25s ease;
+}
+
+/* Ícono (Feather) */
+.expand-btn svg {
+    width: 16px;
+    height: 16px;
+    stroke: rgba(26, 122, 94, 0.65);
+    stroke-width: 2;
+}
+
+/* Mostrar botón solo al hover del contenedor */
+.graphic:hover .expand-btn,
+#mapContainer:hover .expand-btn {
+    opacity: 1;
+    transform: scale(1);
+}
+
+/* Hover directo sobre el botón */
+.expand-btn:hover {
+    background: rgba(255, 255, 255, 0.55);
+    box-shadow: 0 4px 12px rgba(26, 122, 94, 0.25);
+}
+
+/* Hover del ícono */
+.expand-btn:hover svg {
+    stroke: rgba(26, 122, 94, 0.95);
+}
+
+/* Feedback al hacer click */
+.expand-btn:active {
+    transform: scale(0.92);
+    box-shadow: 0 2px 6px rgba(26, 122, 94, 0.2);
+}
+
+/* Accesibilidad: foco por teclado */
+.expand-btn:focus-visible {
+    outline: none;
+    box-shadow:
+        0 0 0 2px rgba(47, 168, 122, 0.45),
+        0 4px 12px rgba(26, 122, 94, 0.25);
+}

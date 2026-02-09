@@ -518,7 +518,7 @@ renderMunicipalityChart() {
         this.data = newData;
         this.renderSubregionChart();
         this.renderMunicipalityChart();
-        console.log('📊 Gráficas actualizadas');
+
     }
 
     // Método para obtener estadísticas rápidas

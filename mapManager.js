@@ -97,8 +97,7 @@ class MapManager {
         if (container) {
             container.style.backgroundColor = 'transparent';
         }
-        
-        console.log('✅ Mapa base removido - Fondo transparente');
+
     }
 
     async loadGeoJSON() {
