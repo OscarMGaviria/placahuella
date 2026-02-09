@@ -1,10 +1,11 @@
-// mapManager.js - Módulo para gestionar el mapa con GeoJSON
+// mapManager.js - Módulo para gestionar el mapa con GeoJSON y puntos de inicio automáticos
 class MapManager {
     constructor(containerId, geojsonPath) {
         this.containerId = containerId;
         this.geojsonPath = geojsonPath;
         this.map = null;
         this.geojsonLayer = null;
+        this.startPointsLayer = null; // Nueva capa para puntos de inicio
         this.polygonLayer = null;
         this.additionalLayers = {};
         this.markers = [];
@@ -45,11 +46,13 @@ class MapManager {
         this.map.createPane('polygonsPane');
         this.map.createPane('linesPane');
         this.map.createPane('pointsPane');
+        this.map.createPane('startPointsPane'); // Nuevo pane para puntos de inicio
 
         // Orden visual (z-index)
         this.map.getPane('polygonsPane').style.zIndex = 400;
         this.map.getPane('linesPane').style.zIndex = 500;
         this.map.getPane('pointsPane').style.zIndex = 600;
+        this.map.getPane('startPointsPane').style.zIndex = 650; // Más alto que puntos normales
 
         // Agregar capa base de CartoDB Light
         L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
@@ -97,7 +100,6 @@ class MapManager {
         if (container) {
             container.style.backgroundColor = 'transparent';
         }
-
     }
 
     async loadGeoJSON() {
@@ -113,6 +115,9 @@ class MapManager {
                 onEachFeature: (feature, layer) => this.bindPopup(feature, layer)
             }).addTo(this.map);
 
+            // Crear puntos de inicio automáticamente
+            this.createStartPoints(geojsonData);
+
             // Mantener siempre la vista configurada inicialmente
             // No usar fitBounds para respetar el zoom y centro personalizados
             
@@ -127,9 +132,354 @@ class MapManager {
         }
     }
 
+    /* =====================================================
+       NUEVA FUNCIONALIDAD: PUNTOS DE INICIO AUTOMÁTICOS
+       ===================================================== */
+
+    createStartPoints(geojsonData) {
+        console.log('🎯 Creando puntos de inicio para cada tramo...');
+        
+        const startPoints = [];
+        
+        geojsonData.features.forEach((feature) => {
+            if (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString') {
+                const startPoint = this.extractStartPoint(feature);
+                if (startPoint) {
+                    startPoints.push(startPoint);
+                }
+            }
+        });
+
+        // Crear capa de puntos de inicio
+        this.startPointsLayer = L.layerGroup().addTo(this.map);
+        
+        startPoints.forEach((pointFeature) => {
+            const marker = this.createStartPointMarker(pointFeature);
+            this.startPointsLayer.addLayer(marker);
+        });
+
+        console.log(`✅ Creados ${startPoints.length} puntos de inicio`);
+    }
+
+    extractStartPoint(lineFeature) {
+        try {
+            const geometry = lineFeature.geometry;
+            let startCoords;
+
+            if (geometry.type === 'LineString') {
+                startCoords = geometry.coordinates[0];
+            } else if (geometry.type === 'MultiLineString') {
+                // Tomar el primer punto de la primera línea
+                startCoords = geometry.coordinates[0][0];
+            }
+
+            if (startCoords && startCoords.length >= 2) {
+                return {
+                    type: 'Feature',
+                    geometry: {
+                        type: 'Point',
+                        coordinates: startCoords
+                    },
+                    properties: {
+                        ...lineFeature.properties,
+                        isStartPoint: true,
+                        originalFeatureType: geometry.type
+                    }
+                };
+            }
+        } catch (error) {
+            console.warn('Error extrayendo punto de inicio:', error);
+        }
+        return null;
+    }
+
+    createStartPointMarker(pointFeature) {
+        const coords = pointFeature.geometry.coordinates;
+        const latlng = [coords[1], coords[0]];
+        const props = pointFeature.properties;
+
+        // Extraer código de convenio para determinar color
+        const convenioCode = this.extractConvenioCode(props.source);
+        
+        // Marcador personalizado más visible
+        const markerIcon = L.divIcon({
+            className: 'start-point-marker',
+            html: `
+                <div style="
+                    background: linear-gradient(135deg, #2fa87a 0%, #1a7a5e 100%);
+                    border: 3px solid white;
+                    border-radius: 50%;
+                    width: 24px;
+                    height: 24px;
+                    box-shadow: 0 3px 8px rgba(0,0,0,0.4);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    position: relative;
+                ">
+                    <div style="
+                        width: 8px;
+                        height: 8px;
+                        background: white;
+                        border-radius: 50%;
+                        box-shadow: 0 1px 2px rgba(0,0,0,0.3);
+                    "></div>
+                </div>
+            `,
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
+        });
+
+        const marker = L.marker(latlng, {
+            icon: markerIcon,
+            pane: 'startPointsPane'
+        });
+
+        // Bind popup con información completa + galería de fotos
+        this.bindStartPointPopup(pointFeature, marker);
+
+        return marker;
+    }
+
+    bindStartPointPopup(feature, marker) {
+        const props = feature.properties;
+        const convenioCode = this.extractConvenioCode(props.source);
+        
+        let popupContent = '<div style="font-family: Arial; max-width: 400px;">';
+        
+        // Título principal
+        popupContent += `<div style="
+            background: linear-gradient(135deg, #1a7a5e 0%, #2fa87a 100%);
+            color: white;
+            padding: 12px 15px;
+            margin: -9px -13px 15px -13px;
+            border-radius: 8px 8px 0 0;
+            font-weight: bold;
+            font-size: 16px;
+        ">`;
+        popupContent += `🎯 INICIO DEL TRAMO</div>`;
+        
+        // Información principal
+        if (props.source) {
+            popupContent += `<div style="margin-bottom: 10px;">
+                <strong style="color: #1a7a5e;">Proyecto:</strong><br>
+                <span style="font-size: 13px;">${props.source}</span>
+            </div>`;
+        }
+        
+        if (props.name) {
+            popupContent += `<div style="margin-bottom: 10px;">
+                <strong style="color: #1a7a5e;">Código:</strong> 
+                <span style="background: #e6f4ed; padding: 2px 8px; border-radius: 4px; font-weight: bold;">
+                    ${props.name}
+                </span>
+            </div>`;
+        }
+
+        // Coordenadas del punto de inicio
+        const coords = feature.geometry.coordinates;
+        popupContent += `<div style="margin-bottom: 15px; padding: 8px; background: #f8fcfa; border-radius: 6px; border-left: 4px solid #2fa87a;">
+            <strong style="color: #1a7a5e;">📍 Coordenadas de Inicio:</strong><br>
+            <small>Lat: ${coords[1].toFixed(6)}</small><br>
+            <small>Lon: ${coords[0].toFixed(6)}</small>
+        </div>`;
+
+        // Galería de fotos en miniatura
+        if (convenioCode) {
+            popupContent += this.createPhotoGalleryPreview(convenioCode);
+        }
+
+        // Botones de acción
+        popupContent += `<div style="text-align: center; margin-top: 15px;">`;
+        
+        // Botón Ver Fotos
+        if (convenioCode) {
+            popupContent += `
+                <button 
+                    onclick="
+                        console.log('🔍 Abriendo modal para:', '${convenioCode}');
+                        if (window.photoModalManager) {
+                            window.photoModalManager.openModal('${convenioCode}', '${props.name || 'Tramo'}');
+                        } else {
+                            alert('Error: Modal de fotos no disponible');
+                        }
+                    " 
+                    style="
+                        background: #2fa87a;
+                        color: white;
+                        border: none;
+                        padding: 10px 20px;
+                        border-radius: 8px;
+                        cursor: pointer;
+                        font-weight: 600;
+                        transition: all 0.3s ease;
+                        box-shadow: 0 2px 4px rgba(47, 168, 122, 0.3);
+                        margin-right: 8px;
+                    "
+                    onmouseover="this.style.background='#1a7a5e'"
+                    onmouseout="this.style.background='#2fa87a'"
+                >
+                    <i class="fas fa-camera" style="margin-right: 5px;"></i>
+                    Ver Todas las Fotos
+                </button>
+            `;
+        }
+
+        // Botón Ubicar Tramo
+        popupContent += `
+            <button 
+                onclick="window.mapManager.locateLineString('${props.id || props.name}')"
+                style="
+                    background: #4a90e2;
+                    color: white;
+                    border: none;
+                    padding: 10px 20px;
+                    border-radius: 8px;
+                    cursor: pointer;
+                    font-weight: 600;
+                    transition: all 0.3s ease;
+                    box-shadow: 0 2px 4px rgba(74, 144, 226, 0.3);
+                "
+                onmouseover="this.style.background='#357abd'"
+                onmouseout="this.style.background='#4a90e2'"
+            >
+                <i class="fas fa-route" style="margin-right: 5px;"></i>
+                Ver Tramo Completo
+            </button>
+        `;
+
+        popupContent += '</div>';
+        popupContent += '</div>';
+
+        marker.bindPopup(popupContent, {
+            maxWidth: 420,
+            className: 'start-point-popup'
+        });
+
+        // Tooltip para identificación rápida
+        if (props.name) {
+            marker.bindTooltip(`🎯 ${props.name}`, {
+                permanent: false,
+                direction: 'top',
+                offset: [0, -12],
+                className: 'start-point-tooltip'
+            });
+        }
+    }
+
+    createPhotoGalleryPreview(convenioCode) {
+        const phases = ['antes', 'durante', 'despues'];
+        const phaseLabels = { antes: 'Antes', durante: 'Durante', despues: 'Después' };
+        const phaseColors = { antes: '#e74c3c', durante: '#f39c12', despues: '#27ae60' };
+        
+        let galleryHtml = `
+            <div style="margin: 15px 0;">
+                <strong style="color: #1a7a5e; margin-bottom: 8px; display: block;">📸 Galería de Fotos:</strong>
+                <div style="display: flex; gap: 8px; justify-content: space-between;">
+        `;
+
+        phases.forEach(phase => {
+            const photoPath = `fotos/${convenioCode}/${phase}/${convenioCode}_${phase}_1.jpg`;
+            galleryHtml += `
+                <div style="flex: 1; text-align: center;">
+                    <div style="
+                        width: 80px;
+                        height: 60px;
+                        border: 2px solid ${phaseColors[phase]};
+                        border-radius: 6px;
+                        overflow: hidden;
+                        margin: 0 auto 4px;
+                        cursor: pointer;
+                        transition: all 0.3s ease;
+                    " onclick="
+                        if (window.photoModalManager) {
+                            window.photoModalManager.openModal('${convenioCode}', '${phaseLabels[phase]}');
+                            setTimeout(() => {
+                                const tabs = document.querySelectorAll('.photo-tab');
+                                tabs.forEach(tab => {
+                                    if (tab.dataset.phase === '${phase}') {
+                                        tab.click();
+                                    }
+                                });
+                            }, 500);
+                        }
+                    ">
+                        <img src="${photoPath}" 
+                             style="width: 100%; height: 100%; object-fit: cover;"
+                             onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+                             onload="this.nextElementSibling.style.display='none';">
+                        <div style="
+                            width: 100%;
+                            height: 100%;
+                            background: linear-gradient(45deg, ${phaseColors[phase]}22 25%, transparent 25%), 
+                                        linear-gradient(-45deg, ${phaseColors[phase]}22 25%, transparent 25%), 
+                                        linear-gradient(45deg, transparent 75%, ${phaseColors[phase]}22 75%), 
+                                        linear-gradient(-45deg, transparent 75%, ${phaseColors[phase]}22 75%);
+                            background-size: 10px 10px;
+                            background-position: 0 0, 0 5px, 5px -5px, -5px 0px;
+                            display: flex;
+                            align-items: center;
+                            justify-content: center;
+                            color: ${phaseColors[phase]};
+                            font-size: 24px;
+                        ">📷</div>
+                    </div>
+                    <small style="color: ${phaseColors[phase]}; font-weight: bold; font-size: 11px;">
+                        ${phaseLabels[phase]}
+                    </small>
+                </div>
+            `;
+        });
+
+        galleryHtml += '</div></div>';
+        return galleryHtml;
+    }
+
+    // Función para ubicar y resaltar un tramo específico
+    locateLineString(featureId) {
+        if (!this.geojsonLayer) return;
+
+        this.geojsonLayer.eachLayer((layer) => {
+            const props = layer.feature.properties;
+            if (props.id === featureId || props.name === featureId) {
+                // Resaltar el tramo
+                if (layer.setStyle) {
+                    layer.setStyle({
+                        color: '#dc143c',
+                        weight: 8,
+                        opacity: 1
+                    });
+
+                    // Hacer zoom al tramo
+                    if (layer.getBounds) {
+                        this.map.fitBounds(layer.getBounds(), { 
+                            padding: [50, 50],
+                            maxZoom: 15
+                        });
+                    }
+
+                    // Restaurar estilo después de 3 segundos
+                    setTimeout(() => {
+                        layer.setStyle({
+                            color: '#2fa87a',
+                            weight: 4,
+                            opacity: 0.8
+                        });
+                    }, 3000);
+                }
+            }
+        });
+    }
+
+    extractConvenioCode(source) {
+        if (!source) return null;
+        const match = source.match(/25AS\w*B\d+/);
+        return match ? match[0] : null;
+    }
+
     getFeatureStyle(feature) {
         // Estilos para LineStrings (rutas)
-        if (feature.geometry.type === 'LineString') {
+        if (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString') {
             return {
                 color: '#2fa87a',
                 weight: 4,
@@ -141,7 +491,7 @@ class MapManager {
     }
 
     createMarker(feature, latlng) {
-        // Crear marcadores personalizados para puntos
+        // Crear marcadores personalizados para puntos (no puntos de inicio automáticos)
         const markerIcon = L.divIcon({
             className: 'custom-marker',
             html: `
@@ -183,10 +533,54 @@ class MapManager {
                 popupContent += `<strong>Coordenadas:</strong><br>`;
                 popupContent += `Lat: ${coords[1].toFixed(6)}<br>`;
                 popupContent += `Lon: ${coords[0].toFixed(6)}<br>`;
-            } else if (feature.geometry.type === 'LineString') {
+            } else if (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString') {
                 const coords = feature.geometry.coordinates;
-                const length = this.calculateLineLength(coords);
+                let firstCoords;
+                if (feature.geometry.type === 'LineString') {
+                    firstCoords = coords;
+                } else {
+                    firstCoords = coords[0];
+                }
+                const length = this.calculateLineLength(firstCoords);
                 popupContent += `<strong>Longitud aprox:</strong> ${length.toFixed(2)} m<br>`;
+                
+                // Botón para ver fotos si es una línea (placa huella)
+                if (props.source) {
+                    // Extraer solo el código de convenio del source
+                    const convenioCode = props.source.match(/25AS\w*B\d+/);
+                    const finalCode = convenioCode ? convenioCode[0] : props.id || props.name;
+                    
+                    popupContent += `
+                        <div style="margin-top: 15px; text-align: center;">
+                            <button 
+                                onclick="
+                                    console.log('🔍 Abriendo modal para:', '${finalCode}');
+                                    if (window.photoModalManager) {
+                                        window.photoModalManager.openModal('${finalCode}', '${props.name || 'Tramo'}');
+                                    } else {
+                                        alert('Error: Modal de fotos no disponible');
+                                    }
+                                " 
+                                style="
+                                    background: #2fa87a;
+                                    color: white;
+                                    border: none;
+                                    padding: 8px 16px;
+                                    border-radius: 8px;
+                                    cursor: pointer;
+                                    font-weight: 600;
+                                    transition: all 0.3s ease;
+                                    box-shadow: 0 2px 4px rgba(47, 168, 122, 0.3);
+                                "
+                                onmouseover="this.style.background='#1a7a5e'"
+                                onmouseout="this.style.background='#2fa87a'"
+                            >
+                                <i class="fas fa-camera" style="margin-right: 5px;"></i>
+                                Ver Fotos
+                            </button>
+                        </div>
+                    `;
+                }
             }
 
             popupContent += '</div>';
@@ -198,7 +592,7 @@ class MapManager {
 
             // Agregar efecto hover
             layer.on('mouseover', function(e) {
-                if (feature.geometry.type === 'LineString') {
+                if (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString') {
                     this.setStyle({
                         color: '#1a7a5e',
                         weight: 6
@@ -207,7 +601,7 @@ class MapManager {
             });
 
             layer.on('mouseout', function(e) {
-                if (feature.geometry.type === 'LineString') {
+                if (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString') {
                     this.setStyle({
                         color: '#2fa87a',
                         weight: 4
@@ -228,6 +622,18 @@ class MapManager {
         return length;
     }
 
+    // Método para mostrar/ocultar puntos de inicio
+    toggleStartPoints(show = true) {
+        if (this.startPointsLayer) {
+            if (show) {
+                this.map.addLayer(this.startPointsLayer);
+            } else {
+                this.map.removeLayer(this.startPointsLayer);
+            }
+        }
+    }
+
+    // Resto de métodos existentes...
     addLegend() {
         const legend = L.control({ position: 'bottomright' });
 
@@ -246,9 +652,13 @@ class MapManager {
                         <div style="display: inline-block; width: 20px; height: 4px; background: #2fa87a; margin-right: 8px; vertical-align: middle;"></div>
                         <span style="font-size: 12px;">Tramos viales</span>
                     </div>
-                    <div>
+                    <div style="margin-bottom: 8px;">
                         <div style="display: inline-block; width: 12px; height: 12px; background: #2fa87a; border: 2px solid white; border-radius: 50%; margin-right: 8px; vertical-align: middle;"></div>
                         <span style="font-size: 12px;">Puntos de referencia</span>
+                    </div>
+                    <div>
+                        <div style="display: inline-block; width: 14px; height: 14px; background: linear-gradient(135deg, #2fa87a 0%, #1a7a5e 100%); border: 2px solid white; border-radius: 50%; margin-right: 8px; vertical-align: middle;"></div>
+                        <span style="font-size: 12px;">Inicio de tramos</span>
                     </div>
                 </div>
             `;
@@ -258,12 +668,11 @@ class MapManager {
         legend.addTo(this.map);
     }
 
-    // Método para ajustar la vista a los límites de Antioquia
+    // Ajustar la vista a los límites de Antioquia
     setAntioquiaView() {
-        // Límites aproximados de Antioquia
         const antioquiaBounds = [
-            [4.8, -77.2], // Suroeste
-            [8.8, -73.8]  // Nordeste
+            [4.8, -77.2],
+            [8.8, -73.8]
         ];
         
         this.map.fitBounds(antioquiaBounds, {
@@ -271,7 +680,7 @@ class MapManager {
         });
     }
 
-    // Método para agregar una polyline personalizada
+    // Métodos para polylines (mantener compatibilidad)
     addPolyline(latlngs, options = {}) {
         const defaultOptions = {
             color: '#2fa87a',
@@ -283,7 +692,6 @@ class MapManager {
         const mergedOptions = { ...defaultOptions, ...options };
         const polyline = L.polyline(latlngs, mergedOptions).addTo(this.map);
 
-        // Ajustar el mapa a los límites de la polyline
         if (options.fitBounds !== false) {
             this.map.fitBounds(polyline.getBounds());
         }
@@ -291,25 +699,6 @@ class MapManager {
         return polyline;
     }
 
-    // Método para agregar múltiples polylines
-    addMultiPolyline(latlngsArray, options = {}) {
-        const polylines = [];
-        
-        latlngsArray.forEach(latlngs => {
-            const polyline = this.addPolyline(latlngs, { ...options, fitBounds: false });
-            polylines.push(polyline);
-        });
-
-        // Ajustar el mapa para mostrar todas las polylines
-        if (options.fitBounds !== false && polylines.length > 0) {
-            const group = L.featureGroup(polylines);
-            this.map.fitBounds(group.getBounds());
-        }
-
-        return polylines;
-    }
-
-    // Método para agregar polyline con popup
     addPolylineWithPopup(latlngs, popupContent, options = {}) {
         const polyline = this.addPolyline(latlngs, options);
         
@@ -317,7 +706,6 @@ class MapManager {
             polyline.bindPopup(popupContent);
         }
 
-        // Agregar tooltip opcional
         if (options.tooltip) {
             polyline.bindTooltip(options.tooltip, {
                 permanent: false,
@@ -325,7 +713,6 @@ class MapManager {
             });
         }
 
-        // Eventos de interacción
         polyline.on('mouseover', function(e) {
             this.setStyle({
                 weight: options.hoverWeight || (options.weight || 4) + 2,
@@ -343,7 +730,6 @@ class MapManager {
         return polyline;
     }
 
-    // Método para eliminar todas las polylines
     clearPolylines() {
         this.map.eachLayer((layer) => {
             if (layer instanceof L.Polyline && !(layer instanceof L.Polygon)) {
@@ -352,13 +738,11 @@ class MapManager {
         });
     }
 
-    // Método para obtener el centro de una polyline
     getPolylineCenter(latlngs) {
         const polyline = L.polyline(latlngs);
         return polyline.getCenter();
     }
 
-    // Método para calcular la longitud total de una polyline
     getPolylineLength(latlngs) {
         let totalLength = 0;
         for (let i = 0; i < latlngs.length - 1; i++) {
@@ -376,10 +760,8 @@ class MapManager {
         }
 
         if (!sourceName || sourceName === '') {
-            // Mostrar todas las features
             this.loadGeoJSON();
         } else {
-            // Filtrar por fuente específica
             fetch(this.geojsonPath)
                 .then(response => response.json())
                 .then(data => {
@@ -396,6 +778,12 @@ class MapManager {
                         onEachFeature: (feature, layer) => this.bindPopup(feature, layer)
                     }).addTo(this.map);
 
+                    // Recrear puntos de inicio filtrados
+                    if (this.startPointsLayer) {
+                        this.map.removeLayer(this.startPointsLayer);
+                    }
+                    this.createStartPoints(filtered);
+
                     if (this.geojsonLayer.getBounds().isValid()) {
                         this.map.fitBounds(this.geojsonLayer.getBounds(), {
                             padding: [50, 50]
@@ -405,9 +793,7 @@ class MapManager {
         }
     }
 
-    // ============ MÉTODOS PARA POLÍGONOS (MUNICIPIOS) ============
-
-    // Método para cargar GeoJSON de polígonos (municipios)
+    // Resto de métodos para polígonos (municipios) - mantener código existente
     async loadPolygonGeoJSON(geojsonPath, layerName = 'municipios', options = {}) {
         try {
             const response = await fetch(geojsonPath);
@@ -421,11 +807,8 @@ class MapManager {
 
             const polygonLayer = L.geoJSON(geojsonData, defaultOptions).addTo(this.map);
 
-            // Guardar referencia de la capa
             this.additionalLayers[layerName] = polygonLayer;
 
-            // NO ajustar el mapa automáticamente - respetar configuración inicial
-            // Solo si se solicita explícitamente
             if (options.fitBounds === true && polygonLayer.getBounds().isValid()) {
                 this.map.fitBounds(polygonLayer.getBounds(), { padding: [20, 20] });
             }
@@ -439,7 +822,6 @@ class MapManager {
         }
     }
 
-    // Estilos para polígonos (municipios)
     getPolygonStyle(feature, customOptions = {}) {
         const defaultStyle = {
             fillColor: '#2fa87a',
@@ -449,7 +831,6 @@ class MapManager {
             opacity: 0.6
         };
 
-        // Permitir estilos personalizados por subregión
         if (customOptions.styleBySubregion && feature.properties.SUBREGION) {
             const subregionColors = {
                 'ORIENTE': '#2fa87a',
@@ -475,20 +856,16 @@ class MapManager {
         return { ...defaultStyle, ...customOptions.style };
     }
 
-    // Bind popup para polígonos
     bindPolygonPopup(feature, layer, options = {}) {
         if (feature.properties) {
             const props = feature.properties;
             let popupContent = '<div style="font-family: Arial; max-width: 300px;">';
             
-            // Recorre TODAS las propiedades disponibles
             Object.keys(props).forEach(key => {
                 if (props[key] !== null && props[key] !== undefined && props[key] !== '') {
-                    // Formatear el nombre de la propiedad
                     const label = key.replace(/_/g, ' ').toUpperCase();
                     const value = props[key];
                     
-                    // Estilo especial para el nombre del municipio
                     if (key === 'MPIO_NOMBRE' || key === 'MUNICIPIO' || key === 'nombre') {
                         popupContent += `<strong style="color: #1a7a5e; font-size: 16px;">${value}</strong><br>`;
                     } else {
@@ -519,7 +896,6 @@ class MapManager {
                 opacity: 0.9
             });
 
-            // Efecto hover para polígonos
             layer.on('mouseover', function(e) {
                 this.setStyle({
                     fillOpacity: 0.4,
@@ -535,14 +911,12 @@ class MapManager {
                 });
             });
 
-            // Evento click personalizado
             if (options.onClick) {
                 layer.on('click', (e) => options.onClick(feature, layer, e));
             }
         }
     }
 
-    // Método para mostrar/ocultar capa de polígonos
     togglePolygonLayer(layerName = 'municipios', show = true) {
         const layer = this.additionalLayers[layerName];
         if (layer) {
@@ -554,7 +928,6 @@ class MapManager {
         }
     }
 
-    // Método para filtrar municipios por subregión
     filterMunicipiosBySubregion(subregion) {
         const layer = this.additionalLayers['municipios'];
         if (!layer) return;
@@ -569,7 +942,6 @@ class MapManager {
         });
     }
 
-    // Método para resaltar un municipio específico
     highlightMunicipio(municipioNombre) {
         const layer = this.additionalLayers['municipios'];
         if (!layer) return;
@@ -586,7 +958,6 @@ class MapManager {
                     color: '#dc143c'
                 });
                 
-                // Zoom al municipio
                 this.map.fitBounds(municipioLayer.getBounds(), { padding: [50, 50] });
             } else {
                 municipioLayer.setStyle({
@@ -597,7 +968,6 @@ class MapManager {
         });
     }
 
-    // Método para resetear estilos de municipios
     resetMunicipiosStyle() {
         const layer = this.additionalLayers['municipios'];
         if (!layer) return;
@@ -613,7 +983,6 @@ class MapManager {
         });
     }
 
-    // Método para obtener lista de municipios
     getMunicipiosList() {
         const layer = this.additionalLayers['municipios'];
         if (!layer) return [];
@@ -632,9 +1001,9 @@ class MapManager {
     }
 }
 
-// Estilos CSS adicionales para popups personalizados
-const style = document.createElement('style');
-style.textContent = `
+// Estilos CSS adicionales para los nuevos elementos
+const additionalStyles = document.createElement('style');
+additionalStyles.textContent = `
     .custom-popup .leaflet-popup-content-wrapper {
         border-radius: 8px;
         border: 2px solid #2fa87a;
@@ -644,11 +1013,22 @@ style.textContent = `
         background-color: white;
     }
     
+    .start-point-popup .leaflet-popup-content-wrapper {
+        border-radius: 12px;
+        border: 3px solid #2fa87a;
+        background: white;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+    }
+    
+    .start-point-popup .leaflet-popup-tip {
+        background-color: white;
+        border: 1px solid #2fa87a;
+    }
+    
     .leaflet-container {
         font-family: Arial, sans-serif;
     }
 
-    /* Estilos para tooltip de municipios */
     .municipio-tooltip {
         background-color: #1a7a5e !important;
         border: 2px solid white !important;
@@ -663,5 +1043,29 @@ style.textContent = `
     .municipio-tooltip::before {
         border-top-color: #1a7a5e !important;
     }
+    
+    .start-point-tooltip {
+        background-color: #2fa87a !important;
+        border: 2px solid white !important;
+        border-radius: 8px !important;
+        color: white !important;
+        font-weight: bold !important;
+        font-size: 12px !important;
+        padding: 6px 10px !important;
+        box-shadow: 0 3px 8px rgba(47,168,122,0.4) !important;
+    }
+
+    .start-point-tooltip::before {
+        border-top-color: #2fa87a !important;
+    }
+    
+    .start-point-marker {
+        transition: all 0.3s ease;
+    }
+    
+    .start-point-marker:hover {
+        transform: scale(1.2);
+        z-index: 1000;
+    }
 `;
-document.head.appendChild(style);
+document.head.appendChild(additionalStyles);

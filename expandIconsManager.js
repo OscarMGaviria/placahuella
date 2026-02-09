@@ -100,7 +100,10 @@ class ExpandIconsManager {
 
         modal.innerHTML = `
             <div class="expand-modal-content">
-                <button class="expand-close">Cerrar</button>
+                <button class="expand-close">
+                    <i class="fas fa-times"></i>
+                    <span class="desktop-only">Cerrar</span>
+                </button>
                 <div class="expand-body" style="width:100%;height:100%"></div>
             </div>
         `;
